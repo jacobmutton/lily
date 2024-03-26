@@ -1,0 +1,242 @@
+/* TODO
+* Path should be optional << Awkward
+* Give playback media controls (loop) << threading (rust book ch.16)
+* Add playlist capabilities (just make this a client request list)
+* Create request flow to get list of available songs -> Maybe some way to get 
+*  metadata of these songs?
+* Auto generate metadata based on fingerprint
+* Research way to get list of [youtube links] - [youtube titles] for browserless
+* > Curl youtube + search query to get context, regex for filtering?
+* >> Assign ID to each and let the user select?
+* Limit download size of new songs 
+* Check Opus decoder compatibility > Hide if we can't use it
+* Add a configuration file/cli tooling to set default song accept point
+*
+* Application Flow
+*
+* START
+*
+* PARSE USER ARGUMENTS
+* BUILD PULSEAUDIO CONTEXT
+* SPAWN CONTROLS
+*
+* PLAY AUDIOFILE
+* CLEANUP AUDIOFILE
+* CLEANUP CONTROLS
+* CLEANUP PULSEAUDIO
+*
+* *CLEANUP ON FORCE QUIT
+*
+* END
+*/
+
+mod lclient;
+mod lserver;
+mod cli;
+mod output;
+mod simple;
+mod playback;
+
+use clap::Parser;
+use std::sync::{Arc, Mutex};
+
+use std::path::PathBuf;
+use std::process::{exit, Command, Stdio};
+
+extern crate termios;
+use std::io;
+use std::io::Read;
+use std::io::Write;
+use std::thread::spawn;
+use termios::{Termios, TCSANOW, ECHO, ICANON, tcsetattr};
+
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
+use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
+    style::Stylize,
+    symbols::border,
+    text::{Line, Text},
+    widgets::{Block, Paragraph, Widget},
+    DefaultTerminal, Frame,
+};
+
+#[derive(Debug, Default)]
+pub struct App {
+    counter: u8,
+    exit: bool,
+}
+
+impl App {
+    pub fn run(&mut self, terminal: &mut DefaultTerminal) -> io::Result<()> {
+        while !self.exit {
+            terminal.draw(|frame| self.draw(frame))?;
+            self.handle_events()?;
+        }
+        Ok(())
+    }
+
+    fn draw(&self, frame: &mut Frame) {
+        frame.render_widget(self, frame.area());
+    }
+
+    fn handle_key_event(&mut self, key_event: KeyEvent) {
+        match key_event.code {
+            KeyCode::Char('q') => self.exit(),
+            KeyCode::Left => self.decrement_counter(),
+            KeyCode::Right => self.increment_counter(),
+            _ => {}
+        }
+    }
+
+    fn handle_events(&mut self) -> io::Result<()> {
+        match event::read()? {
+            // it's important to check that the event is a key press event as
+            // crossterm also emits key release and repeat events on Windows.
+            Event::Key(key_event) if key_event.kind == KeyEventKind::Press => {
+                self.handle_key_event(key_event)
+            }
+            _ => {}
+        };
+        Ok(())
+    }
+
+    fn exit(&mut self) {
+        self.exit = true;
+    }
+
+    fn increment_counter(&mut self) {
+        self.counter += 1;
+    }
+
+    fn decrement_counter(&mut self) {
+        self.counter -= 1;
+    }
+}
+
+impl Widget for &App {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        let title = Line::from(" Counter App Tutorial ".bold());
+        let instructions = Line::from(vec![
+            " Decrement ".into(),
+            "<Left>".blue().bold(),
+            " Increment ".into(),
+            "<Right>".blue().bold(),
+            " Quit ".into(),
+            "<Q> ".blue().bold(),
+        ]);
+        let block = Block::bordered()
+            .title(title.centered())
+            .title_bottom(instructions.centered())
+            .border_set(border::THICK);
+
+        let counter_text = Text::from(vec![Line::from(vec![
+            "Value: ".into(),
+            self.counter.to_string().yellow(),
+        ])]);
+
+        Paragraph::new(counter_text)
+            .centered()
+            .block(block)
+            .render(area, buf);
+    }
+}
+
+fn main() {
+    let args = cli::Cli::parse();
+    let path = &args.path;
+
+    if args.app_mode {
+        let mut terminal = ratatui::init();
+        let app_result = App::default().run(&mut terminal);
+        ratatui::restore();
+        app_result;
+        exit(0)
+    }
+
+    let stdin = 0;
+    let termios = Termios::from_fd(stdin).unwrap();
+    let mut new_termios = termios.clone();
+    new_termios.c_lflag &= !(ICANON | ECHO); // no echo and canonical mode
+
+    let stdout = io::stdout();
+    let mut reader = io::stdin();
+
+    let input = Arc::new(Mutex::new([0; 1]));
+
+    let ii = Arc::clone(&input);
+
+    // Crashing system causes terminal to be fail after. Need to close playback gracefull
+    // Maybe we should sit in a polling state waiting for failes to arrive
+    // Then if we shutdown the system we can return the terminal to its original state and
+    // terminate the terminal
+    spawn(move || {
+        tcsetattr(stdin, TCSANOW, &mut new_termios).unwrap();
+        let mut buffer = [0;1];  // read exactly one byte
+        loop {
+            stdout.lock().flush().unwrap();
+            reader.read_exact(&mut buffer).unwrap();
+            let mut character = ii.lock().unwrap();
+            *character = buffer;
+        }
+        //tcsetattr(stdin, TCSANOW, & termios).unwrap();
+    });
+
+
+    let mut audio_output = simple::Simple::new().expect("Failed to initialize audio");
+
+
+    if args.server {
+        let _ = lserver::start_server();
+        return;
+    } else if args.client {
+        let _ = lclient::start_client();
+        if *path == PathBuf::from("./songs") {
+            return;
+        }
+        playback::start_playing(&mut audio_output, &PathBuf::from("buffer.m4a"), &args, &input);
+        return;
+    } else if args.download {
+        let yt_dlp = Command::new("yt-dlp")
+            .arg("-F")
+            .arg(&path)
+            .stdout(Stdio::piped()) // Pipe output to grep
+            .spawn()
+            .expect("Failed to start yt-dlp");
+
+        let grep = Command::new("grep")
+            .arg("audio only")
+            .stdin(Stdio::from(yt_dlp.stdout.unwrap())) // Use yt-dlp output as grep input
+            .output()
+            .expect("Failed to execute grep");
+
+        let stdout_str = String::from_utf8(grep.stdout).expect("Invalid UTF-8 output");
+        if stdout_str.is_empty() {
+            println!("No output from yt-dlp");
+        } else {
+            println!("{}", stdout_str);
+        }
+
+        let stdin = std::io::stdin();
+        let mut buf = String::new();
+        println!("Enter an ID to download: ");
+        let _ = stdin.read_line(&mut buf);
+
+        let download_command = Command::new("yt-dlp")
+            .arg("-f")
+            .arg(buf)
+            .arg(&path)
+            .output()
+            .expect("Failed to execute command");
+
+        let stdout_str = String::from_utf8(download_command.stdout).expect("Invalid UTF-8 output");
+        if stdout_str.is_empty() {
+            println!("No output from yt-dlp");
+        } else {
+            println!("{}", stdout_str);
+        }
+        return;
+    }
+
+    playback::start_playing(&mut audio_output, &path.to_path_buf(), &args, &input);
+}

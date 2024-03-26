@@ -1,0 +1,32 @@
+[package]
+name = "lily"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# CLI toolkit
+clap = { version = "4.0", features = ["derive"] }
+# Audio decoding and parsing
+symphonia = { version = "0.5.4" , features = ['all'] }
+# Sound card interfacing
+pulse = { version = "2.28.2", package = "libpulse-binding" }
+# Server
+hyper = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["full"] }
+http-body-util = "0.1"
+hyper-util = { version = "0.1", features = ["full"] }
+# Stream file content
+tokio-util = "0.7.13"
+futures-util = "0.3.31"
+bytes = "1.2"
+# Media Controls
+termios = "0.3.3"
+# Chromaprint junk
+rusty-chromaprint = "0.3.0"
+base64 = "0.22.1"
+# UI and media controls
+crossterm = "0.28.1"
+ratatui = "0.29.0"
+# Config
+toml = "0.8.20"
+serde = { version = "1.0", features = ["derive"] }
