@@ -23,8 +23,7 @@ pub fn get_formatted_song_metadata(state: &Song) -> std::string::String {
     if state.path != PathBuf::from_str("").unwrap() {
         let tags = playback::get_tags(
             &PathBuf::from_str(
-                format!("{}/{}/{}",
-                    current_dir.display(),
+                format!("{}/{}",
                     config.application.src_dir,
                     state.path.to_str().unwrap()
                 ).as_str()

@@ -1,12 +1,8 @@
-use crate::cli::Cli;
-
 use crate::simple::Simple;
 use crate::{output, AppState, Config};
 
-use base64::prelude::BASE64_URL_SAFE_NO_PAD;
-use base64::Engine;
-use rusty_chromaprint::{Configuration, FingerprintCompressor, Fingerprinter};
-use symphonia::core::audio::{RawSampleBuffer, SampleBuffer};
+use notify_rust::{Notification, Timeout};
+use symphonia::core::audio::RawSampleBuffer;
 use symphonia::core::codecs::CODEC_TYPE_NULL;
 use symphonia::core::errors::Error;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
@@ -30,11 +26,8 @@ use std::time::Duration;
 pub struct MusicState {
     pub path: PathBuf,
     pub muted: bool,
-    pub volume: f64,
     pub duration: f64,
     pub current_time: f64,
-    pub artist: String,
-    pub title: String,
 }
 
 pub enum Event {
@@ -43,22 +36,24 @@ pub enum Event {
     SetMusicState(MusicState),
 }
 
-pub fn start_playing(args: &Cli, tx: mpsc::Sender<Event>, app_state: Arc<RwLock<AppState>>) {
-    let mut audio_output = Simple::new().expect("Failed to initialize audio");
+pub fn start_playing(tx: mpsc::Sender<Event>, app_state: Arc<RwLock<AppState>>) {
+    let mut audio_output = {
+        let volume = app_state.try_read().map_or(100, |s| s.volume);
+        Simple::new(volume).expect("Failed to initialize audio")
+    };
 
     let music_state: MusicState = {
         let state = app_state.read().expect("FAILED TO OPEN APP STATE");
         MusicState {
-            muted: false,
-            volume: 1.0,
+            muted: state.muted,
             path: state.current_song.path.clone(),
             duration: -1.0,
             current_time: -1.0,
-            artist: "".to_owned(),
-            title: "".to_owned(),
         }
     };
     let _ = tx.send(Event::SetMusicState(music_state.clone()));
+
+    let mut next_song: Option<String> = None;
 
     while !app_state.read().unwrap().exit {
         let queue_empty = {
@@ -66,31 +61,48 @@ pub fn start_playing(args: &Cli, tx: mpsc::Sender<Event>, app_state: Arc<RwLock<
             state.queue_list.try_read().map_or(true, |q| q.is_empty())
         };
 
-        if queue_empty {
+        // Song may be deleted mid thing
+        if queue_empty && !(next_song.is_some()) {
             sleep(Duration::from_secs(1));
             continue;
         }
 
-        let next_song = {
-            let state = app_state.write().expect("FAILED TO GET WRITE LOCK ON APP_STATE");
-            let mut queue_list = state.queue_list.write().expect("FAILED TO GET WRITE LOCK ON QUEUE");
-            queue_list.pop_front() // Extract song before dropping the lock
-        };
+        let _ = tx.send(Event::SetMusicState(music_state.clone()));
 
-        if let Some(next_song) = next_song {
-            let next_song_buf = PathBuf::from_str(&next_song).expect("Invalid song path.");
-            play(&mut audio_output, &next_song_buf, &args, tx.clone(), app_state.clone());
+        if next_song.is_none() {
+            next_song = {
+                let state = app_state.write().expect("FAILED TO GET WRITE LOCK ON APP_STATE");
+                let mut queue_list = state.queue_list.write().expect("FAILED TO GET WRITE LOCK ON QUEUE");
+                queue_list.pop_front() // Extract song before dropping the lock
+            };
         }
-        sleep(Duration::from_secs(1));
+
+        if let Some(next_song) = next_song.clone() {
+            let next_song_buf = PathBuf::from_str(&next_song).expect("Invalid song path.");
+            play(&mut audio_output, &next_song_buf, tx.clone(), app_state.clone());
+            // If, by the end of song, we are LOOPING
+            // We need to play this song again
+        }
+
+        let looping = app_state.try_read().map_or(false, |s| s.looping);
+        if !looping {
+            next_song = None;
+        }
+
+        let _ = tx.send(Event::SetMusicState(music_state.clone()));
     }
 
     audio_output.destroy_stream();
 }
 
+pub fn play(audio_output: &mut Simple, path: &std::path::PathBuf, tx: mpsc::Sender<Event>, app_state: Arc<RwLock<AppState>>) {
+    Notification::new()
+        .summary(format!("{}", path.display()).as_str())
+        .body("Artist - Album")
+        .icon("/home/jacob/personal/lily/dakiti.jpg")
+        .timeout(Timeout::Milliseconds(6000)) //milliseconds
+        .show().unwrap();
 
-
-
-pub fn play(audio_output: &mut Simple, path: &std::path::PathBuf, args: &Cli, tx: mpsc::Sender<Event>, app_state: Arc<RwLock<AppState>>) {
     // Duplicate rubbish
     let current_dir = env::current_dir().unwrap();
     let mut file = File::open(format!("{}/config.toml", current_dir.display())).expect(format!("Expecting config.toml in root. Looking: {}/config.toml", current_dir.display()).as_str());
@@ -102,8 +114,7 @@ pub fn play(audio_output: &mut Simple, path: &std::path::PathBuf, args: &Cli, tx
 
     let mut formatted = get_formatted_media(
         &PathBuf::from_str(
-            format!("{}/{}/{}",
-                current_dir.display(),
+            format!("{}/{}",
                 config.application.src_dir,
                 path.to_str().unwrap()
             ).as_str()
@@ -120,35 +131,18 @@ pub fn play(audio_output: &mut Simple, path: &std::path::PathBuf, args: &Cli, tx
     let frames = codec_params.n_frames.unwrap();
     let time_base = codec_params.time_base.unwrap();
 
-    if args.probe_only {
-        return;
-    }
-
-    let mut init_seek = args.seconds;
+    let mut init_seek: u64 = 0;
 
     let mut seek_to = SeekTo::Time { time: Time::from(init_seek), track_id: Some(1) };
     let _ = formatted.seek(SeekMode::Accurate, seek_to);
 
     let mut stream_buffer = Vec::new();
 
-    let mut chroma = if args.fingerprint {
-        let mut printer = Fingerprinter::new(&Configuration::preset_test2());
-
-        let sample_rate = codec_params.sample_rate.unwrap_or(44100);
-        printer.start(sample_rate, 2).unwrap();
-        Some(printer)
-    } else {
-        None
-    };
-
     let mut music_state: MusicState = MusicState {
         muted: false,
-        volume: 1.0,
         path: path.to_path_buf(),
         duration: -1.0,
         current_time: -1.0,
-        artist: "".to_owned(),
-        title: "".to_owned()
     };
 
     loop {
@@ -167,107 +161,61 @@ pub fn play(audio_output: &mut Simple, path: &std::path::PathBuf, args: &Cli, tx
 
         let packet = match formatted.next_packet() {
             Ok(packet) => {packet},
-            Err(err) => {
-                if err.to_string() == "end of stream" && args.verify_only {
-                    println!("\nMedia Verified");
-                    return;
-                }
-                if let Some(mut chroma) = chroma.take() {
-                    chroma.finish();
-                    let fingerprint = chroma.fingerprint();
-                    let bytes = unsafe {
-                        std::slice::from_raw_parts(fingerprint.as_ptr() as *const u8, fingerprint.len() * 4)
-                    };
-
-                    let config = Configuration::default();
-                    let compressor = FingerprintCompressor::from(&config);
-                    let output = compressor.compress(fingerprint);
-                    let res = BASE64_URL_SAFE_NO_PAD.encode(&output);
-
-                    // Encode to base64
-                    //let encoded = general_purpose::STANDARD.encode(bytes);
-                    println!("Fingerprint: {:?}", res);
-                }
-                return;
-            }
+            Err(_) => return
         };
 
         while !formatted.metadata().is_latest() {
             formatted.metadata().pop();
         }
 
-
         if packet.track_id() != track_id {
             continue;
         }
 
-        if args.verify_only || args.fingerprint {
-            match decoder.decode(&packet) {
-                Ok(decoded) => {
-                    //output::render_progress(packet.ts(), time_base, frames);
-                    if let Some(chroma) = &mut chroma {
-                        let mut sample_buffer = SampleBuffer::<i16>::new(decoded.capacity() as u64, *decoded.spec());
-                        sample_buffer.copy_interleaved_ref(decoded);
-                        chroma.consume(&sample_buffer.samples());
+        match decoder.decode(&packet) {
+            Ok(decoded) => {
+                let mut sample_buffer = RawSampleBuffer::<f32>::new(decoded.capacity() as u64, *decoded.spec());
+
+                if audio_output.stream.is_none() {
+                    let spec = Spec {
+                        format: Format::F32le,
+                        channels: decoded.spec().channels.count() as u8,
+                        rate: decoded.spec().rate,
+                    };
+                    assert!(spec.is_valid());
+
+                    audio_output.build_stream(spec).expect("stream failed to build");
+                    if let Some(ref stream) = audio_output.stream {
+                        stream.borrow_mut().uncork(None);
                     }
-                },
-                Err(Error::IoError(_)) => {
-                    continue;
+
+                    music_state.duration = time_base.calc_time(frames).seconds as f64;
+                    music_state.duration = time_base.calc_time(frames).seconds as f64;
+                    let _ = tx.send(Event::SetMusicState(music_state.clone()));
                 }
-                Err(Error::DecodeError(_)) => {
-                    continue;
+
+                let _ = tx.send(Event::SetSongCurrentTime(time_base.calc_time(packet.ts()).seconds as f64));
+
+                sample_buffer.copy_interleaved_ref(decoded);
+                stream_buffer.extend_from_slice(sample_buffer.as_bytes());
+
+                // Packet being sent is too small
+                if stream_buffer.len() > 8192 {
+                    audio_output.write(&stream_buffer);
+                    stream_buffer.clear();
                 }
-                Err(err) => {
-                    println!("{}", err);
-                    break;
-                }
+
+            },
+            Err(Error::IoError(_)) => {
+                continue;
             }
-        } else {
-            match decoder.decode(&packet) {
-                Ok(decoded) => {
-                    let mut sample_buffer = RawSampleBuffer::<f32>::new(decoded.capacity() as u64, *decoded.spec());
-
-                    if audio_output.stream.is_none() {
-                        let spec = Spec {
-                            format: Format::F32le,
-                            channels: decoded.spec().channels.count() as u8,
-                            rate: decoded.spec().rate,
-                        };
-                        assert!(spec.is_valid());
-
-                        audio_output.build_stream(spec).expect("stream failed to build");
-                        if let Some(ref stream) = audio_output.stream {
-                            stream.borrow_mut().uncork(None);
-                        }
-
-                        music_state.duration = time_base.calc_time(frames).seconds as f64;
-                        music_state.duration = time_base.calc_time(frames).seconds as f64;
-                        let _ = tx.send(Event::SetMusicState(music_state.clone()));
-                    }
-
-                    let _ = tx.send(Event::SetSongCurrentTime(time_base.calc_time(packet.ts()).seconds as f64));
-
-                    sample_buffer.copy_interleaved_ref(decoded);
-                    stream_buffer.extend_from_slice(sample_buffer.as_bytes());
-
-                    // Packet being sent is too small
-                    if stream_buffer.len() > 8192 {
-                        audio_output.write(&stream_buffer);
-                        stream_buffer.clear();
-                    }
-
-                },
-                Err(Error::IoError(_)) => {
-                    continue;
-                }
-                Err(Error::DecodeError(_)) => {
-                    continue;
-                }
-                Err(err) => {
-                    println!("err ehre");
-                    println!("{}", err);
-                    break;
-                }
+            Err(Error::DecodeError(_)) => {
+                continue;
+            }
+            Err(err) => {
+                println!("err ehre");
+                println!("{}", err);
+                break;
             }
         }
     }
@@ -279,6 +227,10 @@ fn handle_controls(audio_output: &mut Simple, app_state: Arc<RwLock<AppState>>) 
 
     if current_app_state.muted != audio_output.muted {
         audio_output.set_mute(current_app_state.muted);
+    }
+
+    if current_app_state.volume != audio_output.volume {
+        audio_output.set_volume(current_app_state.volume);
     }
 }
 

@@ -2,8 +2,9 @@ use std::process::exit;
 use std::rc::Rc;
 use std::cell::RefCell;
 use std::ops::Deref;
+use std::sync::{Arc, Mutex};
 use pulse::callbacks::ListResult;
-use pulse::context::introspect::SinkInfo;
+use pulse::context::introspect::SinkInputInfo;
 use pulse::mainloop::standard::Mainloop;
 use pulse::context::{Context, FlagSet as ContextFlagSet};
 use pulse::stream::{FlagSet as StreamFlagSet, SeekMode, Stream};
@@ -18,11 +19,11 @@ pub struct Simple {
     pub context: Rc<RefCell<Context>>,
     pub stream: Option<Rc<RefCell<Stream>>>,
     pub muted: bool,
-    volume: f32
+    pub volume: u8
 }
 
 impl Simple {
-    pub fn new() -> Option<Self> {
+    pub fn new(volume: u8) -> Option<Self> {
         let mut proplist = Proplist::new().expect("Failed to get proplist");
         proplist.set_str(pulse::proplist::properties::APPLICATION_NAME, "FooApp").expect("Failed to set proplist data");
 
@@ -47,7 +48,7 @@ impl Simple {
             context,
             stream: None,
             muted: false,
-            volume: 1.0
+            volume
         })
     }
 
@@ -57,7 +58,7 @@ impl Simple {
         let mut channel_volumes = ChannelVolumes::default();
         channel_volumes.set(2, Volume::NORMAL);
         assert!(channel_volumes.is_valid());
-        let stream = Rc::new(RefCell::new(Stream::new(&mut self.context.borrow_mut(), "Music", &spec, None).expect("Failed to create stream")));
+        let stream = Rc::new(RefCell::new(Stream::new(&mut self.context.borrow_mut(), "Lily-Music", &spec, None).expect("Failed to create stream")));
         stream.borrow_mut().connect_playback(
             None,                                   // dev
             None,                                   // aatr
@@ -107,7 +108,6 @@ impl Simple {
                 stream.uncork(None);
             }
 
-
             while stream.writable_size().unwrap_or(0) == 0 {
                 match self.mainloop.borrow_mut().iterate(false) {
                     IterateResult::Quit(_) | IterateResult::Err(_) => {
@@ -120,60 +120,93 @@ impl Simple {
         }
     }
 
-    pub fn volume_up(&mut self) {
+    pub fn set_volume(&mut self, new_volume: u8) {
         let context = self.context.borrow_mut();
         let mut introspector = context.introspect();
         let mut channel_volumes = ChannelVolumes::default();
+        let index = Arc::new(Mutex::new(None));
+        let index_clone = index.clone();
 
-        if self.volume + 0.1 <= 1.0 {
-            self.volume = self.volume + 0.1;
-        }
+        introspector.get_sink_input_info_list(move |result: ListResult<&SinkInputInfo>| {
+            match result {
+                ListResult::Item(sink_input) => {
+                    if let Some(name) = &sink_input.name {
+                        if name == "Lily-Music" {
+                            let mut idx = index_clone.lock().unwrap();
+                            *idx = Some(sink_input.index);
+                        }
+                    }
+                }
+                ListResult::End => {},
+                ListResult::Error => {
+                    // This should be some kind of log, not printing
+                    eprintln!("Error retrieving sink input info.");
+                }
+            }
+        });
 
-        let new_volume_clamped = Volume::from(VolumeLinear(self.volume.into()));
+        let final_index = *index.lock().unwrap();
+
+        self.volume = new_volume;
+
+        let new_volume_clamped = Volume::from(VolumeLinear(((self.volume as f32) / 100.0).into()));
         channel_volumes.set(2, new_volume_clamped);
 
-        introspector.set_sink_volume_by_index(
-            2,
-            &channel_volumes,
-            None
-        );
-    }
-
-    pub fn volume_down(&mut self) {
-        let context = self.context.borrow_mut();
-        let mut introspector = context.introspect();
-        let mut channel_volumes = ChannelVolumes::default();
-
-        if self.volume - 0.1 >= 0.0 {
-            self.volume = self.volume - 0.1;
+        if let Some(final_index) = final_index {
+            introspector.set_sink_input_volume(
+                final_index,
+                &channel_volumes,
+                None
+            );
         }
-
-        let new_volume_clamped = Volume::from(VolumeLinear(self.volume.into()));
-        channel_volumes.set(2, new_volume_clamped);
-
-        introspector.set_sink_volume_by_index(
-            2,
-            &channel_volumes,
-            None
-        );
     }
 
-    pub fn set_mute(&mut self, muted: bool) {
+    pub fn set_mute(&mut self, new_muted: bool) {
         let context = self.context.borrow_mut();
         let mut introspector = context.introspect();
+        let index = Arc::new(Mutex::new(None));
+        let index_clone = index.clone();
+
+        introspector.get_sink_input_info_list(move |result: ListResult<&SinkInputInfo>| {
+            match result {
+                ListResult::Item(sink_input) => {
+                    if let Some(name) = &sink_input.name {
+                        if name == "Lily-Music" {
+                            let mut idx = index_clone.lock().unwrap();
+                            *idx = Some(sink_input.index);
+                            return;
+                        }
+                    }
+                }
+                ListResult::End  => {},
+                ListResult::Error => {
+                    // This should be some kind of log, not printing
+                    eprintln!("Error retrieving sink input info.");
+                }
+            }
+        });
+
+        let final_index = *index.lock().unwrap();
+
         let mut channel_volumes = ChannelVolumes::default();
 
-        if muted {
-            let new_volume_clamped = Volume::from(VolumeLinear(self.volume.into()));
-            channel_volumes.set(2, new_volume_clamped);
-        } else {
+        self.muted = new_muted;
+
+        if new_muted {
             channel_volumes.set(2, Volume::MUTED);
+        } else {
+            let new_volume_clamped = Volume::from(VolumeLinear(((self.volume as f32) / 100.0).into()));
+            channel_volumes.set(2, new_volume_clamped);
         }
 
-        introspector.set_sink_volume_by_index(
-            2,
-            &channel_volumes,
-            None
-        );
+        if let Some(final_index) = final_index {
+            introspector.set_sink_input_volume(
+                final_index,
+                &channel_volumes,
+                None
+            );
+        } else {
+            println!("no final index?");
+        }
     }
 }

@@ -13,7 +13,7 @@ pub struct Cli {
     #[arg(short, long, default_value_t = 0, help = "Play TRACK.")]
     pub track: u8,
 
-    #[arg(short, long, default_value_t = false, help = "Get media information without playback or decoding.")]
+    #[arg(long, default_value_t = false, help = "Get media information without playback or decoding.")]
     pub probe_only: bool,
 
     #[arg(short, long, default_value_t = false, help = "Decode and verify that decoded media is valid but don't play.")]
@@ -35,10 +35,7 @@ pub struct Cli {
     #[arg(long, default_value_t = false, help = "Start client mode.")]
     pub client: bool,
 
-    #[arg(short, long, default_value_t = false, help = "Start client mode.")]
-    pub app_mode: bool,
-
-    // Path of audiofile
+    #[arg(short, long, help = "Run a single song.")]
     pub path: std::path::PathBuf
 }
 

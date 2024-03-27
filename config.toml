@@ -1,5 +1,5 @@
 [application]
-src_dir="../songs"
+src_dir="/home/jacob/Music/"
 
 [acoustid]
 client="HqMEQSz1od"
