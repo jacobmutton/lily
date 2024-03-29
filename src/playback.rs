@@ -1,7 +1,7 @@
 use crate::simple::Simple;
-use crate::{output, AppState, Config};
+use crate::{App, MusicMetadata};
 
-use notify_rust::{Notification, Timeout};
+use notify_rust::{Notification, Timeout, Urgency};
 use symphonia::core::audio::RawSampleBuffer;
 use symphonia::core::codecs::CODEC_TYPE_NULL;
 use symphonia::core::errors::Error;
@@ -13,52 +13,38 @@ use symphonia::core::probe::Hint;
 use pulse::sample::{Spec, Format};
 use symphonia::core::units::Time;
 
-use std::env;
-use std::fs::File;
-use std::io::Read;
-use std::path::PathBuf;
-use std::str::FromStr;
 use std::sync::{mpsc, Arc, RwLock};
 use std::thread::sleep;
 use std::time::Duration;
 
 #[derive(Clone)]
 pub struct MusicState {
-    pub path: PathBuf,
-    pub muted: bool,
     pub duration: f64,
     pub current_time: f64,
 }
 
 pub enum Event {
     Input(crossterm::event::KeyEvent),
-    SetSongCurrentTime(f64),
     SetMusicState(MusicState),
+    SetMusicMetadata(MusicMetadata)
 }
 
-pub fn start_playing(tx: mpsc::Sender<Event>, app_state: Arc<RwLock<AppState>>) {
+pub fn start_playing(tx: mpsc::Sender<Event>, app_state: Arc<RwLock<App>>) {
     let mut audio_output = {
         let volume = app_state.try_read().map_or(100, |s| s.volume);
         Simple::new(volume).expect("Failed to initialize audio")
     };
 
-    let music_state: MusicState = {
-        let state = app_state.read().expect("FAILED TO OPEN APP STATE");
-        MusicState {
-            muted: state.muted,
-            path: state.current_song.path.clone(),
-            duration: -1.0,
-            current_time: -1.0,
-        }
-    };
-    let _ = tx.send(Event::SetMusicState(music_state.clone()));
+    let music_state = MusicState { duration: -1.0, current_time: 0.0 };
+    let _ = tx.send(Event::SetMusicState(music_state));
 
-    let mut next_song: Option<String> = None;
+    let mut next_song: Option<MusicMetadata> = None;
 
-    while !app_state.read().unwrap().exit {
+    while !app_state.try_read().map_or(false, |s| s.exit) {
         let queue_empty = {
-            let state = app_state.read().expect("FAILED TO OPEN APP STATE");
-            state.queue_list.try_read().map_or(true, |q| q.is_empty())
+            app_state.try_read().map_or(true, |s| {
+                s.queue_list.try_read().map_or(true, |q| q.is_empty())
+            })
         };
 
         // Song may be deleted mid thing
@@ -67,21 +53,21 @@ pub fn start_playing(tx: mpsc::Sender<Event>, app_state: Arc<RwLock<AppState>>) 
             continue;
         }
 
-        let _ = tx.send(Event::SetMusicState(music_state.clone()));
+        let music_state = MusicState { duration: -1.0, current_time: 0.0 };
+        let _ = tx.send(Event::SetMusicState(music_state));
 
         if next_song.is_none() {
             next_song = {
-                let state = app_state.write().expect("FAILED TO GET WRITE LOCK ON APP_STATE");
-                let mut queue_list = state.queue_list.write().expect("FAILED TO GET WRITE LOCK ON QUEUE");
-                queue_list.pop_front() // Extract song before dropping the lock
+                app_state.try_write().map_or(None, |s| {
+                    s.queue_list.try_write().map_or(None, |mut q| {
+                        q.pop_front()
+                    })
+                })
             };
         }
 
         if let Some(next_song) = next_song.clone() {
-            let next_song_buf = PathBuf::from_str(&next_song).expect("Invalid song path.");
-            play(&mut audio_output, &next_song_buf, tx.clone(), app_state.clone());
-            // If, by the end of song, we are LOOPING
-            // We need to play this song again
+            play(&mut audio_output, &next_song, tx.clone(), app_state.clone());
         }
 
         let looping = app_state.try_read().map_or(false, |s| s.looping);
@@ -89,37 +75,34 @@ pub fn start_playing(tx: mpsc::Sender<Event>, app_state: Arc<RwLock<AppState>>) 
             next_song = None;
         }
 
-        let _ = tx.send(Event::SetMusicState(music_state.clone()));
+        // Reset 
+        if !looping && queue_empty {
+            let music_state = MusicState { duration: -1.0, current_time: 0.0 };
+            let _ = tx.send(Event::SetMusicState(music_state.clone()));
+        }
     }
 
     audio_output.destroy_stream();
 }
 
-pub fn play(audio_output: &mut Simple, path: &std::path::PathBuf, tx: mpsc::Sender<Event>, app_state: Arc<RwLock<AppState>>) {
+pub fn play(audio_output: &mut Simple, song: &MusicMetadata, tx: mpsc::Sender<Event>, app_state: Arc<RwLock<App>>) {
+    let track_title = song.track_title.clone().unwrap_or("Unknown".to_string());
+    let artist = song.artist.clone().unwrap_or("Unknown".to_string());
+
     Notification::new()
-        .summary(format!("{}", path.display()).as_str())
-        .body("Artist - Album")
-        .icon("/home/jacob/personal/lily/dakiti.jpg")
-        .timeout(Timeout::Milliseconds(6000)) //milliseconds
+        .summary(&track_title)
+        .body(&artist)
+        .urgency(Urgency::Low)
+        .icon("/home/jacob/personal/lily/dakiti.jpg") // TODO!
+        .timeout(Timeout::Milliseconds(6000))
         .show().unwrap();
 
-    // Duplicate rubbish
-    let current_dir = env::current_dir().unwrap();
-    let mut file = File::open(format!("{}/config.toml", current_dir.display())).expect(format!("Expecting config.toml in root. Looking: {}/config.toml", current_dir.display()).as_str());
-    let mut contents = String::new();
+    // Ew clone
+    let _ = tx.send(Event::SetMusicMetadata(song.clone()));
+    let music_state = MusicState { duration: -1.0, current_time: 0.0 };
+    let _ = tx.send(Event::SetMusicState(music_state));
 
-    file.read_to_string(&mut contents).unwrap();
-
-    let config: Config = toml::from_str(&contents).unwrap();
-
-    let mut formatted = get_formatted_media(
-        &PathBuf::from_str(
-            format!("{}/{}",
-                config.application.src_dir,
-                path.to_str().unwrap()
-            ).as_str()
-        ).unwrap()
-    );
+    let mut formatted = get_formatted_media(&song.path);
 
     let track = formatted.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL).expect("no supported tracks found");
 
@@ -139,8 +122,6 @@ pub fn play(audio_output: &mut Simple, path: &std::path::PathBuf, tx: mpsc::Send
     let mut stream_buffer = Vec::new();
 
     let mut music_state: MusicState = MusicState {
-        muted: false,
-        path: path.to_path_buf(),
         duration: -1.0,
         current_time: -1.0,
     };
@@ -152,7 +133,7 @@ pub fn play(audio_output: &mut Simple, path: &std::path::PathBuf, tx: mpsc::Send
             let _ = formatted.seek(SeekMode::Accurate, seek_to);
         }
 
-        if app_state.read().unwrap().paused {
+        if app_state.try_read().map_or(true, |s| s.paused) {
             sleep(Duration::from_millis(200));
             continue;
         }
@@ -188,13 +169,12 @@ pub fn play(audio_output: &mut Simple, path: &std::path::PathBuf, tx: mpsc::Send
                     if let Some(ref stream) = audio_output.stream {
                         stream.borrow_mut().uncork(None);
                     }
-
-                    music_state.duration = time_base.calc_time(frames).seconds as f64;
-                    music_state.duration = time_base.calc_time(frames).seconds as f64;
-                    let _ = tx.send(Event::SetMusicState(music_state.clone()));
                 }
 
-                let _ = tx.send(Event::SetSongCurrentTime(time_base.calc_time(packet.ts()).seconds as f64));
+                music_state.duration = time_base.calc_time(frames).seconds as f64;
+                music_state.current_time = time_base.calc_time(packet.ts()).seconds as f64;
+
+                let _ = tx.send(Event::SetMusicState(music_state.clone()));
 
                 sample_buffer.copy_interleaved_ref(decoded);
                 stream_buffer.extend_from_slice(sample_buffer.as_bytes());
@@ -222,14 +202,14 @@ pub fn play(audio_output: &mut Simple, path: &std::path::PathBuf, tx: mpsc::Send
     return;
 }
 
-fn handle_controls(audio_output: &mut Simple, app_state: Arc<RwLock<AppState>>) {
+fn handle_controls(audio_output: &mut Simple, app_state: Arc<RwLock<App>>) {
     let current_app_state = app_state.read().unwrap();
 
-    if current_app_state.muted != audio_output.muted {
+    if app_state.try_read().map_or(audio_output.muted, |s| s.muted) != audio_output.muted {
         audio_output.set_mute(current_app_state.muted);
     }
 
-    if current_app_state.volume != audio_output.volume {
+    if app_state.try_read().map_or(audio_output.volume, |s| s.volume) != audio_output.volume {
         audio_output.set_volume(current_app_state.volume);
     }
 }
@@ -256,7 +236,7 @@ fn get_formatted_media(path: &std::path::PathBuf) -> Box<dyn FormatReader> {
     probed.format
 }
 
-pub fn get_tags(path: &std::path::PathBuf) -> Vec<String> {
+pub fn get_tags(path: &std::path::PathBuf) -> MusicMetadata {
     let src = std::fs::File::open(&path).expect("Failed to open file");
 
     let mss = MediaSourceStream::new(Box::new(src), Default::default());
@@ -273,12 +253,43 @@ pub fn get_tags(path: &std::path::PathBuf) -> Vec<String> {
         .format(&hint, mss, &fmt_opts, &meta_opts)
         .expect("unsupported format");
 
-    let mut tag_vec: Vec<String> = Vec::new();
+    let mut metadata = MusicMetadata::default();
+    metadata.path = path.to_path_buf();
+
     if let Some(metadata_rev) = probed.metadata.get().as_ref().and_then(|m| m.current()) {
-        output::get_tags(metadata_rev.tags(), &mut tag_vec);
-        output::get_visuals(metadata_rev.visuals(), &mut tag_vec);
+        // Iterate over the tags and populate the metadata struct
+        for tag in metadata_rev.tags() {
+            match tag.std_key {
+                Some(ref std_key) => {
+                    match std_key {
+                        symphonia::core::meta::StandardTagKey::TrackTitle => {
+                            metadata.track_title = Some(tag.value.to_string());
+                        }
+                        symphonia::core::meta::StandardTagKey::Artist => {
+                            metadata.artist = Some(tag.value.to_string());
+                        }
+                        symphonia::core::meta::StandardTagKey::TrackNumber => {
+                            metadata.track_number = Some(tag.value.to_string());
+                        }
+                        symphonia::core::meta::StandardTagKey::Album => {
+                            metadata.album = Some(tag.value.to_string());
+                        }
+                        symphonia::core::meta::StandardTagKey::DiscNumber => {
+                            metadata.disc_number = Some(tag.value.to_string());
+                        }
+                        symphonia::core::meta::StandardTagKey::Date => {
+                            metadata.date = Some(tag.value.to_string());
+                        }
+                        symphonia::core::meta::StandardTagKey::Lyrics => {
+                            metadata.lyrics = Some(tag.value.to_string());
+                        }
+                        _ => {} // Handle other tags if necessary
+                    }
+                }
+                None => {} // Handle cases where std_key is None
+            }
+        }
     }
-    tag_vec
 
-
+    metadata
 }

@@ -1,43 +1,8 @@
-use std::env;
-use std::fs::File;
-use std::io::Read;
-use std::path::PathBuf;
-use std::str::FromStr;
+//use symphonia::core::meta::{ColorMode, Visual};
 
-use symphonia::core::meta::{ColorMode, Tag, Visual};
+use crate::MusicMetadata;
 
-use crate::playback;
-use crate::Config;
-use crate::Song;
-
-pub fn get_formatted_song_metadata(state: &Song) -> std::string::String {
-    let current_dir = env::current_dir().unwrap();
-    let mut file = File::open(format!("{}/config.toml", current_dir.display())).expect(format!("Expecting config.toml in root. Looking: {}/config.toml", current_dir.display()).as_str());
-    let mut contents = String::new();
-
-    file.read_to_string(&mut contents).unwrap();
-
-    let config: Config = toml::from_str(&contents).unwrap();
-
-    let mut output = "".to_string();
-    if state.path != PathBuf::from_str("").unwrap() {
-        let tags = playback::get_tags(
-            &PathBuf::from_str(
-                format!("{}/{}",
-                    config.application.src_dir,
-                    state.path.to_str().unwrap()
-                ).as_str()
-            ).unwrap()
-        );
-        for tag in tags.iter() {
-            output.push_str(tag);
-            output.push_str("\n");
-        }
-    }
-    output
-}
-
-pub fn render_progress_bar(state: &Song, width: u16) -> std::string::String {
+pub fn render_progress_bar(state: &MusicMetadata, width: u16) -> std::string::String {
     let current_track_duration: f64 = state.current_time;
     let track_duration: f64 = state.duration;
 
@@ -77,45 +42,32 @@ pub fn render_progress_bar(state: &Song, width: u16) -> std::string::String {
     )
 }
 
-pub fn get_tags(tags: &[Tag], new_tags: &mut Vec<String>) ->  Vec<String> {
-    if !tags.is_empty() {
-        for tag in tags.iter().filter(|tag| tag.is_known()) {
-            new_tags.push(tag.value.to_string());
-        }
-
-        for tag in tags.iter().filter(|tag| !tag.is_known()) {
-            new_tags.push(tag.value.to_string());
-        }
-    }
-    new_tags.to_vec()
-}
-
-pub fn get_visuals(visuals: &[Visual], new_visuals: &mut Vec<String>) -> Vec<String> {
-    if !visuals.is_empty() {
-        for (_idx, visual) in visuals.iter().enumerate() {
-            if let Some(usage) = visual.usage {
-                new_visuals.push(format!("Usage: {:?}", usage));
-            }
-            else {
-                new_visuals.push(format!("Usage: {:?}", visual.media_type));
-            }
-            if let Some(dimensions) = visual.dimensions {
-                new_visuals.push(format!("Dimensions: {} px x {} px", dimensions.width, dimensions.height));
-            }
-            if let Some(bpp) = visual.bits_per_pixel {
-                new_visuals.push(format!("Bits/Pixel: {}", bpp));
-            }
-            if let Some(ColorMode::Indexed(colors)) = visual.color_mode {
-                new_visuals.push(format!("Pallette: {} colors", colors));
-            }
-            new_visuals.push(format!("Size: {} bytes", visual.data.len()));
-
-            for (_tidx, tag) in visual.tags.iter().enumerate() {
-                if let Some(_std_key) = tag.std_key {
-                    new_visuals.push(tag.value.to_string());
-                }
-            }
-        }
-    }
-    new_visuals.to_vec()
-}
+//pub fn get_visuals(visuals: &[Visual], new_visuals: &mut Vec<String>) -> Vec<String> {
+//if !visuals.is_empty() {
+//for (_idx, visual) in visuals.iter().enumerate() {
+//if let Some(usage) = visual.usage {
+//new_visuals.push(format!("Usage: {:?}", usage));
+//}
+//else {
+//new_visuals.push(format!("Usage: {:?}", visual.media_type));
+//}
+//if let Some(dimensions) = visual.dimensions {
+//new_visuals.push(format!("Dimensions: {} px x {} px", dimensions.width, dimensions.height));
+//}
+//if let Some(bpp) = visual.bits_per_pixel {
+//new_visuals.push(format!("Bits/Pixel: {}", bpp));
+//}
+//if let Some(ColorMode::Indexed(colors)) = visual.color_mode {
+//new_visuals.push(format!("Pallette: {} colors", colors));
+//}
+////new_visuals.push(format!("Size: {} bytes", visual.data.len()));
+//
+//for (_tidx, tag) in visual.tags.iter().enumerate() {
+//if let Some(_std_key) = tag.std_key {
+//new_visuals.push(tag.value.to_string());
+//}
+//}
+//}
+//}
+//new_visuals.to_vec()
+//}

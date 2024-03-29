@@ -12,6 +12,8 @@ use pulse::proplist::Proplist;
 use pulse::mainloop::standard::IterateResult;
 use pulse::volume::{ChannelVolumes, Volume, VolumeLinear};
 
+use crate::APPLICATION_NAME;
+
 #[derive(Clone)]
 pub struct Simple {
     pub mainloop: Rc<RefCell<Mainloop>>,
@@ -57,7 +59,7 @@ impl Simple {
         let mut channel_volumes = ChannelVolumes::default();
         channel_volumes.set(2, Volume::NORMAL);
         assert!(channel_volumes.is_valid());
-        let stream = Rc::new(RefCell::new(Stream::new(&mut self.context.borrow_mut(), "Lily-Music", &spec, None).expect("Failed to create stream")));
+        let stream = Rc::new(RefCell::new(Stream::new(&mut self.context.borrow_mut(), &format!("{}-Music", APPLICATION_NAME).to_string(), &spec, None).expect("Failed to create stream")));
         stream.borrow_mut().connect_playback(
             None,                                   // dev
             None,                                   // aatr
@@ -131,7 +133,7 @@ impl Simple {
             match result {
                 ListResult::Item(sink_input) => {
                     if let Some(name) = &sink_input.name {
-                        if name == "Lily-Music" {
+                        if name == &format!("{}-Music", APPLICATION_NAME).to_string() {
                             let new_volume_clamped = Volume::from(VolumeLinear(((new_volume as f32) / 100.0).into()));
                             channel_volumes.set(2, new_volume_clamped);
 
@@ -165,7 +167,7 @@ impl Simple {
             match result {
                 ListResult::Item(sink_input) => {
                     if let Some(name) = &sink_input.name {
-                        if name == "Lily-Music" {
+                        if name == &format!("{}-Music", APPLICATION_NAME).to_string() {
                             let mut channel_volumes = ChannelVolumes::default();
 
                             if new_muted {
@@ -193,3 +195,24 @@ impl Simple {
         });
     }
 }
+
+
+/*
+* [
+* Tag { std_key: Some(TrackTitle), key: "TIT2", value: String("Ball Cap") }, 
+* Tag { std_key: Some(Artist), key: "TPE1", value: String("Mother Mother") }, 
+* Tag { std_key: Some(TrackNumber), key: "TRCK", value: String("10/13") }, 
+* Tag { std_key: Some(Album), key: "TALB", value: String("Touch Up") }, 
+* Tag { std_key: Some(DiscNumber), key: "TPOS", value: String("1/1") }, 
+* Tag { std_key: Some(Date), key: "TDRC", value: String("2007-05-08") }, 
+* Tag { std_key: Some(Rating), key: "POPM:", value: UnsignedInt(94) }, 
+* Tag { std_key: Some(Date), key: "TYER", value: String("2007") }, 
+* Tag { std_key: Some(EncodedBy), key: "TENC", value: String("Last Gang") }, 
+* Tag { std_key: Some(IdentIsrc), key: "TSRC", value: String("CAL450793910") }, 
+* Tag { std_key: Some(AlbumArtist), key: "TPE2", value: String("Mother Mother") }, 
+* Tag { std_key: Some(Encoder), key: "TSSE", value: String("Lavf58.76.100") }, 
+* Tag { std_key: Some(UrlSource), key: "WOAS", value: String("https://open.spotify.com/track/2cwL2tXiLlbG61BJsDskpS") }, 
+* Tag { std_key: Some(Copyright), key: "TCOP", value: String("2007 Last Gang Records Inc.") }, 
+* Tag { std_key: Some(Comment), key:"COMM", value: String("https://music.youtube.com/watch?v=NebxYZYM0-g") }, 
+* Tag { std_key: Some(Lyrics), key: "USLT", value: String("[Verse 1]\nI like the treetops\n'Cause they're reaching just like me\nAnd I'm tied up in knots\nLike the brambles and the weeds\nI am the rooster in the morning\nYou can hear me cock-a-doodling\nYeah\n\n[Verse 2]\nI like the people\nStanding on the street\n'Cause they are dumb-faced\nDumb-faced just like me\nThey're asking, \"What we supposed to do?\nWe got our left foot in our right shoe\"\nOh, what to do, yeah\n\n[Chorus]\nAnd I wear my ball cap to hide my big eyes\nAnd you wear your black dress to hide your big thighs\nOh, baby, baby, I'll lose my ball cap\nWell, only if you expose your loose fat\n\n[Bridge]\nOh, don't you know thatbeauty is only skin deep?\nWell, baby, baby, come on and skin me\nI like the biggins\nOnly 'cause they make me look real thin\nYeah\n\n[Verse 1]\nI like the treetops\n'Cause they're reaching just like me\nAnd I'm tied up in knots\nLike the brambles and the weeds\nI am the rooster in the morning\nYou can hearme cock-a-doodling\nYeah") }]
+*/
