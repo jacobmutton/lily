@@ -1,6 +1,8 @@
+use crate::metadata::metadata::MusicMetadata;
 use crate::simple::Simple;
-use crate::{App, MusicMetadata};
+use crate::{info, warning, App};
 
+use image::{load_from_memory_with_format, ImageFormat};
 use notify_rust::{Notification, Timeout, Urgency};
 use symphonia::core::audio::RawSampleBuffer;
 use symphonia::core::codecs::CODEC_TYPE_NULL;
@@ -66,8 +68,8 @@ pub fn start_playing(tx: mpsc::Sender<Event>, app_state: Arc<RwLock<App>>) {
             };
         }
 
-        if let Some(next_song) = next_song.clone() {
-            play(&mut audio_output, &next_song, tx.clone(), app_state.clone());
+        if let Some(mut next_song) = next_song.clone() {
+            play(&mut audio_output, &mut next_song, tx.clone(), app_state.clone());
         }
 
         let looping = app_state.try_read().map_or(false, |s| s.looping);
@@ -85,15 +87,19 @@ pub fn start_playing(tx: mpsc::Sender<Event>, app_state: Arc<RwLock<App>>) {
     audio_output.destroy_stream();
 }
 
-pub fn play(audio_output: &mut Simple, song: &MusicMetadata, tx: mpsc::Sender<Event>, app_state: Arc<RwLock<App>>) {
+pub fn play(audio_output: &mut Simple, song: &mut MusicMetadata, tx: mpsc::Sender<Event>, app_state: Arc<RwLock<App>>) {
     let track_title = song.track_title.clone().unwrap_or("Unknown".to_string());
     let artist = song.artist.clone().unwrap_or("Unknown".to_string());
+
+    let _ = load_image(song);
+
+    info!(format!("Playing {}", track_title).to_string());
 
     Notification::new()
         .summary(&track_title)
         .body(&artist)
         .urgency(Urgency::Low)
-        .icon("/home/jacob/personal/lily/dakiti.jpg") // TODO!
+        .icon("/home/jacob/personal/lily/notification-image")
         .timeout(Timeout::Milliseconds(6000))
         .show().unwrap();
 
@@ -114,7 +120,7 @@ pub fn play(audio_output: &mut Simple, song: &MusicMetadata, tx: mpsc::Sender<Ev
     let frames = codec_params.n_frames.unwrap();
     let time_base = codec_params.time_base.unwrap();
 
-    let mut init_seek: u64 = 0;
+    let mut init_seek: u64 = app_state.try_read().map_or(0, |s| s.seek_to as u64);
 
     let mut seek_to = SeekTo::Time { time: Time::from(init_seek), track_id: Some(1) };
     let _ = formatted.seek(SeekMode::Accurate, seek_to);
@@ -127,13 +133,24 @@ pub fn play(audio_output: &mut Simple, song: &MusicMetadata, tx: mpsc::Sender<Ev
     };
 
     loop {
+        init_seek = app_state.try_read().map_or(0, |s| s.seek_to as u64);
         if init_seek > 0 {
             seek_to = SeekTo::Time { time: Time::from(init_seek), track_id: Some(1) };
-            init_seek = 0;
             let _ = formatted.seek(SeekMode::Accurate, seek_to);
+
+            if let Ok(mut state) = app_state.try_write() {
+                state.seek_to = 0.0;
+            }
         }
 
-        if app_state.try_read().map_or(true, |s| s.paused) {
+        if app_state.try_read().map_or(false, |s| s.skip_song) {
+            if let Ok(mut state) = app_state.try_write() {
+                state.skip_song = false;
+                break;
+            }
+        }
+
+        if app_state.try_read().map_or(false, |s| s.paused) {
             sleep(Duration::from_millis(200));
             continue;
         }
@@ -193,7 +210,6 @@ pub fn play(audio_output: &mut Simple, song: &MusicMetadata, tx: mpsc::Sender<Ev
                 continue;
             }
             Err(err) => {
-                println!("err ehre");
                 println!("{}", err);
                 break;
             }
@@ -236,13 +252,13 @@ fn get_formatted_media(path: &std::path::PathBuf) -> Box<dyn FormatReader> {
     probed.format
 }
 
-pub fn get_tags(path: &std::path::PathBuf) -> MusicMetadata {
-    let src = std::fs::File::open(&path).expect("Failed to open file");
+pub fn load_image(song: &mut MusicMetadata) {
+    let src = std::fs::File::open(&song.path).expect("Failed to open file");
 
     let mss = MediaSourceStream::new(Box::new(src), Default::default());
 
     let mut hint = Hint::new();
-    if let Some(extension) = path.extension() {
+    if let Some(extension) = song.path.extension() {
         hint.with_extension(extension.to_str().unwrap());
     }
 
@@ -254,7 +270,56 @@ pub fn get_tags(path: &std::path::PathBuf) -> MusicMetadata {
         .expect("unsupported format");
 
     let mut metadata = MusicMetadata::default();
+    metadata.path = song.path.to_path_buf();
+
+    if let Some(metadata_rev) = probed.metadata.get().as_ref().and_then(|m| m.current()) {
+        for visual in metadata_rev.visuals() {
+            let data_format = match visual.media_type.as_str() {
+                "image/jpeg" => ImageFormat::Jpeg,
+                "image/png" => ImageFormat::Png,
+                _ => ImageFormat::Jpeg,
+            };
+
+            match load_from_memory_with_format(&visual.data, data_format) {
+                Ok(img) => {
+                    if let Err(_) = std::fs::write("notification-image", &visual.data) {
+                        warning!("Can't load image".to_string());
+                    }
+                    song.image = Some(img);
+
+
+                }
+                Err(_) => {
+                    eprintln!("Failed to load image from metadata");
+                }
+            }
+        }
+    }
+}
+
+pub fn get_tags(path: &std::path::PathBuf) -> MusicMetadata {
+    let src = std::fs::File::open(&path).expect("Failed to open file");
+
+    let mss = MediaSourceStream::new(Box::new(src), Default::default());
+
+    let mut metadata = MusicMetadata::default();
     metadata.path = path.to_path_buf();
+
+    let mut hint = Hint::new();
+    if let Some(extension) = path.extension() {
+        if extension != "mp3" && extension != "m4a" {
+            return metadata;
+        }
+        hint.with_extension(extension.to_str().unwrap());
+    }
+
+
+    let meta_opts: MetadataOptions = Default::default();
+    let fmt_opts: FormatOptions = Default::default();
+
+    let mut probed = symphonia::default::get_probe()
+        .format(&hint, mss, &fmt_opts, &meta_opts)
+        .expect("unsupported format");
 
     if let Some(metadata_rev) = probed.metadata.get().as_ref().and_then(|m| m.current()) {
         // Iterate over the tags and populate the metadata struct
@@ -262,6 +327,9 @@ pub fn get_tags(path: &std::path::PathBuf) -> MusicMetadata {
             match tag.std_key {
                 Some(ref std_key) => {
                     match std_key {
+                        symphonia::core::meta::StandardTagKey::Genre => {
+                            metadata.genre = Some(tag.value.to_string());
+                        },
                         symphonia::core::meta::StandardTagKey::TrackTitle => {
                             metadata.track_title = Some(tag.value.to_string());
                         }

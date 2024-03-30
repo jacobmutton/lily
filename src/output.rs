@@ -1,6 +1,6 @@
 //use symphonia::core::meta::{ColorMode, Visual};
 
-use crate::MusicMetadata;
+use crate::metadata::metadata::MusicMetadata;
 
 pub fn render_progress_bar(state: &MusicMetadata, width: u16) -> std::string::String {
     let current_track_duration: f64 = state.current_time;

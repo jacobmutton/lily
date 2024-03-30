@@ -5,9 +5,22 @@ src_dir="/home/jacob/Music/"
 client="HqMEQSz1od"
 endpoint="https://api.acoustid.org/v2/"
 
-[controls]
-MUTE="m"
-PUASE=" "
-#...
-
+[keymap]
+"q" = "Quit"
+"m" = "ToggleMute"
+"y" = "ToggleLoop"
+"Space" = "TogglePause"
+"d" = "VolumeDown"
+"u" = "VolumeUp"
+"l" = "SeekForward"
+"h" = "SeekBackwards"
+"j" = "ScrollDown"
+"k" = "ScrollUp"
+"c" = "ClearQueue"
+"<Control-d>" = "ScrollDownMore"
+"<Control-u>" = "ScrollUpMore"
+"Enter" = "QueueSong"
+"s" = "Sort"
+"n" = "NextSong"
+"/" = "StartSearching"
 

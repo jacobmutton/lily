@@ -12,7 +12,7 @@ use pulse::proplist::Proplist;
 use pulse::mainloop::standard::IterateResult;
 use pulse::volume::{ChannelVolumes, Volume, VolumeLinear};
 
-use crate::APPLICATION_NAME;
+use crate::{error, APPLICATION_NAME};
 
 #[derive(Clone)]
 pub struct Simple {
@@ -28,7 +28,15 @@ impl Simple {
         let mut proplist = Proplist::new().expect("Failed to get proplist");
         proplist.set_str(pulse::proplist::properties::APPLICATION_NAME, "FooApp").expect("Failed to set proplist data");
 
-        let mainloop = Rc::new(RefCell::new(Mainloop::new().expect("Failed to create mainloop")));
+        let ml = match Mainloop::new() {
+            Some(ml) => ml,
+            None => {
+                error!("Failed to create mainloop".to_string());
+                panic!("Failed to create mainloop");
+            }
+        };
+
+        let mainloop = Rc::new(RefCell::new(ml));
 
         let context = Rc::new(RefCell::new(Context::new_with_proplist(
             mainloop.borrow().deref(), "FooAppContext", &proplist
@@ -101,7 +109,7 @@ impl Simple {
         if let Some(stream) = &self.stream {
             let mut stream = stream.borrow_mut();
             if let Err(e) = stream.write(bytes, None, 0, SeekMode::Relative) {
-                eprintln!("Error writing to stream: {:}", e);
+                error!(format!("Error writing to stream: {:}", e));
                 return;
             }
 
@@ -112,7 +120,7 @@ impl Simple {
             while stream.writable_size().unwrap_or(0) == 0 {
                 match self.mainloop.borrow_mut().iterate(false) {
                     IterateResult::Quit(_) | IterateResult::Err(_) => {
-                        eprintln!("Error in mainloop, quitting...");
+                        error!(format!("Error in mainloop, quitting..."));
                         return;
                     },
                     IterateResult::Success(_) => {},
@@ -147,8 +155,7 @@ impl Simple {
                 }
                 ListResult::End => {},
                 ListResult::Error => {
-                    // This should be some kind of log, not printing
-                    eprintln!("Error retrieving sink input info.");
+                    error!(format!("Error retrieving sink input info."));
                 }
             }
         });
@@ -188,31 +195,9 @@ impl Simple {
                 }
                 ListResult::End  => {},
                 ListResult::Error => {
-                    // This should be some kind of log, not printing
-                    eprintln!("Error retrieving sink input info.");
+                    error!(format!("Error retrieving sink input info."));
                 }
             }
         });
     }
 }
-
-
-/*
-* [
-* Tag { std_key: Some(TrackTitle), key: "TIT2", value: String("Ball Cap") }, 
-* Tag { std_key: Some(Artist), key: "TPE1", value: String("Mother Mother") }, 
-* Tag { std_key: Some(TrackNumber), key: "TRCK", value: String("10/13") }, 
-* Tag { std_key: Some(Album), key: "TALB", value: String("Touch Up") }, 
-* Tag { std_key: Some(DiscNumber), key: "TPOS", value: String("1/1") }, 
-* Tag { std_key: Some(Date), key: "TDRC", value: String("2007-05-08") }, 
-* Tag { std_key: Some(Rating), key: "POPM:", value: UnsignedInt(94) }, 
-* Tag { std_key: Some(Date), key: "TYER", value: String("2007") }, 
-* Tag { std_key: Some(EncodedBy), key: "TENC", value: String("Last Gang") }, 
-* Tag { std_key: Some(IdentIsrc), key: "TSRC", value: String("CAL450793910") }, 
-* Tag { std_key: Some(AlbumArtist), key: "TPE2", value: String("Mother Mother") }, 
-* Tag { std_key: Some(Encoder), key: "TSSE", value: String("Lavf58.76.100") }, 
-* Tag { std_key: Some(UrlSource), key: "WOAS", value: String("https://open.spotify.com/track/2cwL2tXiLlbG61BJsDskpS") }, 
-* Tag { std_key: Some(Copyright), key: "TCOP", value: String("2007 Last Gang Records Inc.") }, 
-* Tag { std_key: Some(Comment), key:"COMM", value: String("https://music.youtube.com/watch?v=NebxYZYM0-g") }, 
-* Tag { std_key: Some(Lyrics), key: "USLT", value: String("[Verse 1]\nI like the treetops\n'Cause they're reaching just like me\nAnd I'm tied up in knots\nLike the brambles and the weeds\nI am the rooster in the morning\nYou can hear me cock-a-doodling\nYeah\n\n[Verse 2]\nI like the people\nStanding on the street\n'Cause they are dumb-faced\nDumb-faced just like me\nThey're asking, \"What we supposed to do?\nWe got our left foot in our right shoe\"\nOh, what to do, yeah\n\n[Chorus]\nAnd I wear my ball cap to hide my big eyes\nAnd you wear your black dress to hide your big thighs\nOh, baby, baby, I'll lose my ball cap\nWell, only if you expose your loose fat\n\n[Bridge]\nOh, don't you know thatbeauty is only skin deep?\nWell, baby, baby, come on and skin me\nI like the biggins\nOnly 'cause they make me look real thin\nYeah\n\n[Verse 1]\nI like the treetops\n'Cause they're reaching just like me\nAnd I'm tied up in knots\nLike the brambles and the weeds\nI am the rooster in the morning\nYou can hearme cock-a-doodling\nYeah") }]
-*/
