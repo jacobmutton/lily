@@ -7,6 +7,12 @@ pub mod actions {
 
     use crate::{app::{App, Sorted}, info, metadata::metadata::MusicMetadata};
 
+    pub enum InputMode {
+        Splash,
+        Normal,
+        Search
+    }
+
     #[derive(Clone, Debug, Deserialize)]
     pub enum Action {
         // General
@@ -14,6 +20,7 @@ pub mod actions {
         // Audio Controls
         ToggleMute,
         ToggleLoop,
+        ToggleAutoPlayback,
         TogglePause,
         VolumeDown,
         VolumeUp,
@@ -32,10 +39,59 @@ pub mod actions {
         StartSearching
     }
 
-    pub enum InputMode {
-        Splash,
-        Normal,
-        Search
+    impl Action {
+        pub fn handle_action(state: &mut App, key_event: KeyEvent, app_state: Arc<RwLock<App>>) {
+            match state.input_mode {
+                InputMode::Splash => match key_event.code {
+                    _ => state.input_mode = InputMode::Normal
+                },
+                InputMode::Normal => if let Some(action) = state.config.keymap.0.get(&parse_key_code(key_event)) {
+                    match action {
+                        Action::Quit => exit(state),
+                        Action::ToggleMute => toggle_mute(state, &app_state),
+                        Action::ToggleLoop => toggle_looping(state, &app_state),
+                        Action::TogglePause => toggle_pause(state, &app_state),
+                        Action::ToggleAutoPlayback => toggle_auto_playback(state, &app_state),
+                        Action::VolumeDown => volume_down(state, &app_state),
+                        Action::VolumeUp => volume_up(state, &app_state),
+                        Action::SeekForward => seek_forward(&app_state),
+                        Action::SeekBackwards => seek_backward(&app_state),
+                        Action::ScrollDown => scroll_down(state, 1),
+                        Action::ScrollUp => scroll_up(state, 1),
+                        Action::ScrollDownMore => scroll_down(state, 10),
+                        Action::ScrollUpMore => scroll_up(state, 10),
+                        Action::QueueSong => queue_song(state, &app_state),
+                        Action::ClearQueue => clear_queue(&app_state),
+                        Action::Sort => sort_file_list(state),
+                        Action::NextSong => next_song(&app_state),
+                        Action::StartSearching => {
+                            state.input_mode = InputMode::Search;
+                            state.input = "".to_string();
+                            search(state);
+                            state.character_index = 0;
+                        }
+                    }
+                },
+                InputMode::Search  => {
+                    match key_event.code {
+                        KeyCode::Char(to_insert) => {
+                            enter_char(state, to_insert);
+                            search(state);
+                        },
+                        KeyCode::Backspace => {
+                            delete_char(state);
+                            search(state);
+                        },
+                        KeyCode::Left => move_cursor_left(state),
+                        KeyCode::Right => move_cursor_right(state),
+                        KeyCode::Esc |
+                        KeyCode::Enter |
+                        KeyCode::Tab => state.input_mode = InputMode::Normal,
+                        _ => {}
+                    }
+                }
+            }
+        }
     }
 
     fn parse_key_code(key_event: KeyEvent) -> String {
@@ -56,6 +112,15 @@ pub mod actions {
         let _ = app_state.try_write().map_or(false, |mut s| {
             s.paused = state.paused;
             s.paused
+        });
+    }
+
+    fn toggle_auto_playback(state: &mut App, app_state: &Arc<RwLock<App>>) {
+        info!("Auto Playback Toggled".to_string());
+        state.auto_playback = !state.auto_playback;
+        let _ = app_state.try_write().map_or(false, |mut s| {
+            s.auto_playback = state.auto_playback;
+            s.auto_playback
         });
     }
 
@@ -104,7 +169,7 @@ pub mod actions {
     }
 
     fn queue_song(state: &mut App, app_state: &Arc<RwLock<App>>) {
-        app_state.read().unwrap().queue_list.write().unwrap().push_back(state.file_list[state.selected_table_index.selected().unwrap_or(0)].clone())
+        app_state.read().unwrap().queue_list.write().unwrap().push_back(state.filtered_file_list[state.selected_table_index.selected().unwrap_or(0)].clone())
     }
 
     fn clear_queue(app_state: &Arc<RwLock<App>>) {
@@ -162,20 +227,20 @@ pub mod actions {
 
         match state.src_sorted_state {
             Sorted::Title => {
-                state.file_list.sort_by_key(compare_artist);
+                state.filtered_file_list.sort_by_key(compare_artist);
                 state.src_sorted_state = Sorted::Artist;
             },
             Sorted::Artist => {
-                state.file_list.sort_by_key(compare_album);
+                state.filtered_file_list.sort_by_key(compare_album);
                 state.src_sorted_state = Sorted::Album;
             },
             Sorted::Album => {
-                state.file_list.sort_by_key(compare_genre);
+                state.filtered_file_list.sort_by_key(compare_genre);
                 state.src_sorted_state = Sorted::Genre;
             },
             Sorted::Genre |
             Sorted::None => {
-                state.file_list.sort_by_key(compare_title);
+                state.filtered_file_list.sort_by_key(compare_title);
                 state.src_sorted_state = Sorted::Title;
 
             },
@@ -239,58 +304,11 @@ pub mod actions {
 
     fn search(state: &mut App) {
         state.filtered_file_list = state.file_list.clone().iter().filter(|file| {
-            if state.input == ""  {
-                return true;
-            } else {
-                return fuzzy_compare(state.input.as_str(), file.track_title.clone().unwrap_or("".to_string()).as_str()) > 0.2;
+            if state.input != ""  {
+                return fuzzy_compare(state.input.as_str(), file.display().as_str()) > 0.2;
             }
+            true
         }).cloned().collect();
     }
 
-    impl Action {
-        pub fn handle_action(state: &mut App, key_event: KeyEvent, app_state: Arc<RwLock<App>>) {
-            match state.input_mode {
-                InputMode::Splash => match key_event.code {
-                    _ => state.input_mode = InputMode::Normal
-                },
-                InputMode::Normal => if let Some(action) = state.config.keymap.0.get(&parse_key_code(key_event)) {
-                    match action {
-                        Action::Quit => exit(state),
-                        Action::ToggleMute => toggle_mute(state, &app_state),
-                        Action::ToggleLoop => toggle_looping(state, &app_state),
-                        Action::TogglePause => toggle_pause(state, &app_state),
-                        Action::VolumeDown => volume_down(state, &app_state),
-                        Action::VolumeUp => volume_up(state, &app_state),
-                        Action::SeekForward => seek_forward(&app_state),
-                        Action::SeekBackwards => seek_backward(&app_state),
-                        Action::ScrollDown => scroll_down(state, 1),
-                        Action::ScrollUp => scroll_up(state, 1),
-                        Action::ScrollDownMore => scroll_down(state, 10),
-                        Action::ScrollUpMore => scroll_up(state, 10),
-                        Action::QueueSong => queue_song(state, &app_state),
-                        Action::ClearQueue => clear_queue(&app_state),
-                        Action::Sort => sort_file_list(state),
-                        Action::NextSong => next_song(&app_state),
-                        Action::StartSearching => state.input_mode = InputMode::Search
-                    }
-                },
-                InputMode::Search  => {
-                    match key_event.code {
-                        KeyCode::Char(to_insert) => {
-                            enter_char(state, to_insert);
-                            search(state);
-                        },
-                        KeyCode::Backspace => {
-                            delete_char(state);
-                            search(state);
-                        },
-                        KeyCode::Left => move_cursor_left(state),
-                        KeyCode::Right => move_cursor_right(state),
-                        KeyCode::Esc => state.input_mode = InputMode::Normal,
-                        _ => {}
-                    }
-                }
-            }
-        }
-    }
 }

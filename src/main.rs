@@ -1,6 +1,12 @@
 /* TODO
 *
-* Add incr search
+* Poping from queue too fast causes a crash
+* Add padding to all blocks
+* Add padding to application
+* Add shuffle and auto play
+* Fix seeking
+* Reduce cpu usage.. Likely wasted cycels polling
+*
 * Add client-server functionality
 *   Add a setting to enable/disable songs be downloaded remotely
 *   Add whitelist of ip for incoming outgoing

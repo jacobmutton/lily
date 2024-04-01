@@ -1,14 +1,11 @@
 [application]
 src_dir="/home/jacob/Music/"
 
-[acoustid]
-client="HqMEQSz1od"
-endpoint="https://api.acoustid.org/v2/"
-
 [keymap]
 "q" = "Quit"
 "m" = "ToggleMute"
 "y" = "ToggleLoop"
+#"a" = "ToggleAutoPlayback"
 "Space" = "TogglePause"
 "d" = "VolumeDown"
 "u" = "VolumeUp"

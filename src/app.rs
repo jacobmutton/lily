@@ -45,6 +45,7 @@ pub struct App {
     pub input: String,
     pub character_index: usize,
     pub input_mode: InputMode,
+    pub auto_playback: bool,
 }
 
 
@@ -62,6 +63,7 @@ impl Default for App {
             paused: false,
             looping: false,
             skip_song: false,
+            auto_playback: false,
             seek_to: 0.0,
             volume: 100,
             current_song: MusicMetadata::default(),

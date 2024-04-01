@@ -4,6 +4,7 @@ use crate::{info, warning, App};
 
 use image::{load_from_memory_with_format, ImageFormat};
 use notify_rust::{Notification, Timeout, Urgency};
+use rand::seq::IndexedRandom;
 use symphonia::core::audio::RawSampleBuffer;
 use symphonia::core::codecs::CODEC_TYPE_NULL;
 use symphonia::core::errors::Error;
@@ -49,8 +50,10 @@ pub fn start_playing(tx: mpsc::Sender<Event>, app_state: Arc<RwLock<App>>) {
             })
         };
 
+        let auto_playback = app_state.try_read().map_or(false, |s| s.auto_playback);
+
         // Song may be deleted mid thing
-        if queue_empty && !(next_song.is_some()) {
+        if queue_empty && !next_song.is_some() && !auto_playback {
             sleep(Duration::from_secs(1));
             continue;
         }
@@ -68,8 +71,10 @@ pub fn start_playing(tx: mpsc::Sender<Event>, app_state: Arc<RwLock<App>>) {
             };
         }
 
-        if let Some(mut next_song) = next_song.clone() {
-            play(&mut audio_output, &mut next_song, tx.clone(), app_state.clone());
+        if let Some(next_song) = next_song.clone() {
+            //let _ = load_image(next_song);
+            play(&mut audio_output, &next_song, tx.clone(), app_state.clone());
+            // Remove image to save memory?
         }
 
         let looping = app_state.try_read().map_or(false, |s| s.looping);
@@ -87,11 +92,9 @@ pub fn start_playing(tx: mpsc::Sender<Event>, app_state: Arc<RwLock<App>>) {
     audio_output.destroy_stream();
 }
 
-pub fn play(audio_output: &mut Simple, song: &mut MusicMetadata, tx: mpsc::Sender<Event>, app_state: Arc<RwLock<App>>) {
+pub fn play(audio_output: &mut Simple, song: &MusicMetadata, tx: mpsc::Sender<Event>, app_state: Arc<RwLock<App>>) {
     let track_title = song.track_title.clone().unwrap_or("Unknown".to_string());
     let artist = song.artist.clone().unwrap_or("Unknown".to_string());
-
-    let _ = load_image(song);
 
     info!(format!("Playing {}", track_title).to_string());
 

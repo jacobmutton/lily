@@ -106,15 +106,13 @@ pub mod ui {
         let now_playing_area = Layout::default()
             .direction(Direction::Vertical)
             .constraints(vec![
-                Constraint::Percentage(80),     // Metadata + Lyrics
-                Constraint::Percentage(10),     // Settings
+                Constraint::Percentage(90),     // Metadata + Lyrics
                 Constraint::Percentage(10),     // Progress Bar
             ])
             .split(now_playing_wrapper);
 
         let metadata_area = now_playing_area[0];
-        let settings_area = now_playing_area[1];
-        let progress_bar_area = now_playing_area[2];
+        let progress_bar_area = now_playing_area[1];
 
         let now_playing_metadata_and_lyrics = Layout::default()
             .direction(Direction::Horizontal)
@@ -211,7 +209,8 @@ pub mod ui {
             .block(
                 Block::new()
                     .borders(Borders::ALL).style(Style::default().fg(normal_mode_pane))
-                    .title_top(Line::from(" Library ".bold()))
+                    .title_top(Line::from(format!(" Library <{}> ", state.config.application.src_dir)))
+                    .padding(Padding::new(2, 1, 1, 1))
             )
             .row_highlight_style(Style::new().bg(Color::Indexed(237)))
             .highlight_symbol(" >");
@@ -254,7 +253,8 @@ pub mod ui {
             .block(
                 Block::new()
                     .borders(Borders::ALL).style(Style::default().fg(normal_mode_pane))
-                    .title_top(Line::from(" Next Up ".bold()))
+                    .title_top(Line::from(" Next Up "))
+                    .padding(Padding::new(2, 1, 1, 1))
             )
             .row_highlight_style(Style::new().bg(Color::Indexed(237)))
             .highlight_symbol(" >");
@@ -269,17 +269,20 @@ pub mod ui {
         frame.render_widget(
             Paragraph::new(state.input.to_string())
                 .block( Block::new()
-                    .borders(Borders::ALL).style(Style::default().fg(search_pane))
+                    .borders(Borders::ALL)
+                    .style(Style::default().fg(search_pane))
+                    .padding(Padding::left(2))
                     // Get from controls
                     .title_top(Line::from(" Search </> ".bold()))
                 ),
             search_area
         );
+
         match state.input_mode {
             InputMode::Splash |
             InputMode::Normal => {}
             InputMode::Search => frame.set_cursor_position(Position::new(
-                search_area.x + state.character_index as u16 + 1,
+                search_area.x + state.character_index as u16 + 3,
                 search_area.y + 1,
             )),
         }
@@ -289,7 +292,7 @@ pub mod ui {
                 .block(
                     Block::new()
                         .borders(Borders::ALL).style(Style::default().fg(normal_mode_pane))
-                        .title_top(Line::from(" Now Playing ".bold()))
+                        .title_top(Line::from(format!(" Now Playing - Muted: {} | Looping: {} | Auto: {} | Volume: {} ", bool_to_readable(state.muted), bool_to_readable(state.looping), bool_to_readable(state.auto_playback), volume_to_readable(state.volume))))
                 ),
             now_playing_wrapper
         );
@@ -297,7 +300,7 @@ pub mod ui {
         frame.render_widget(
             Paragraph::new(state.current_song.display())
                 .style(Style::default().fg(primary_text))
-                .block(Block::new().padding(Padding::new(2, 0, 1, 0)).style(Style::default().fg(normal_mode_pane))),
+                .block(Block::new().padding(Padding::new(3, 1, 2, 1)).style(Style::default().fg(normal_mode_pane))),
             metadata_area
         );
 
@@ -309,12 +312,6 @@ pub mod ui {
         );
 
 
-        frame.render_widget(
-            Paragraph::new(Line::from(format!("Muted: {}, Volume: {}, Looping: {}", state.muted, state.volume, state.looping)))
-                .style(Style::default().fg(primary_text))
-                .block(Block::new().padding(Padding::new(2, 0, 1, 0)).style(Style::default().fg(normal_mode_pane))),
-            settings_area
-        );
 
         frame.render_widget(
             Paragraph::new(render_progress_bar(&state.current_song, progress_bar_area.width - 4))
@@ -331,5 +328,17 @@ pub mod ui {
                 ),
             progress_bar_area
         );
+    }
+
+    fn bool_to_readable(value: bool) -> String {
+        if value {
+            "On".to_string()
+        } else {
+            "Off".to_string()
+        }
+    }
+
+    fn volume_to_readable(value: u8) -> String {
+        format!("{}%", value)
     }
 }
