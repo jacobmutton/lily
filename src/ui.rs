@@ -8,7 +8,8 @@ pub mod ui {
     use indoc::indoc;
 
     pub enum Size {
-        Regular
+        Regular,
+        Small
     }
 
     pub struct LilyLogo {
@@ -33,7 +34,7 @@ pub mod ui {
                 height: area.height,
             };
             Paragraph::new(
-                Text::styled(logo, Style::new().fg(Color::Blue))
+                Text::styled(logo, Style::new().fg(Color::Green))
             ).block(
                     Block::new().padding(Padding { left: 0, right: 0, top: (area.height / 2) - 10, bottom: 0 })
                 ).centered().render(padded_area, buf);
@@ -42,7 +43,10 @@ pub mod ui {
 
     impl Size {
         const fn as_str(self) -> &'static str {
-            Self::regular()
+            match self {
+                Self::Regular => Self::regular(),
+                Self::Small => Self::small()
+            }
         }
 
         const fn regular() -> &'static str {
@@ -72,12 +76,36 @@ pub mod ui {
                 By Jacob Mutton
             "#}
         }
+
+        const fn small() -> &'static str {
+            indoc! {r#"
+                      ___                   ___       ___     
+                     /\__\      ___        /\__\     |\__\    
+                    /:/  /     /\  \      /:/  /     |:|  |   
+                   /:/  /      \:\  \    /:/  /      |:|  |   
+                  /:/  /       /::\__\  /:/  /       |:|__|__ 
+                 /:/__/     __/:/\/__/ /:/__/        /::::\__\
+                 \:\  \    /\/:/  /    \:\  \       /:/~~/~   
+                  \:\  \   \::/__/      \:\  \     /:/  /     
+                   \:\  \   \:\__\       \:\  \    \/__/      
+                    \:\__\   \/__/        \:\__\              
+                     \/__/                 \/__/              
+                By Jacob Mutton
+            "#}
+        }
     }
 
     pub fn render_ui(frame: &mut Frame, state: &mut App, app_state: Arc<RwLock<App>>) {
         // ======================================================================
         // ========================== Calculate Layout ==========================
         // ======================================================================
+
+        let renderable_area = Rect::new(
+            frame.area().x + 2,
+            frame.area().y + 1,
+            frame.area().width - 4,
+            frame.area().height - 2
+        );
 
         let outer_layout = Layout::default()
             .direction(Direction::Vertical)
@@ -86,7 +114,7 @@ pub mod ui {
                 Constraint::Percentage(5),      // Search
                 Constraint::Percentage(30),     // Qeueue + Now Playing
             ])
-            .split(frame.area());
+            .split(renderable_area);
 
         let src_table_area = outer_layout[0];
         let search_area = outer_layout[1];
@@ -123,7 +151,7 @@ pub mod ui {
             .split(metadata_area);
 
         let metadata_area = now_playing_metadata_and_lyrics[0];
-        let lyrics_area = now_playing_metadata_and_lyrics[1];
+        let _lyrics_area = now_playing_metadata_and_lyrics[1];
 
         // ======================================================================
         // =========================== Define Colors ============================
@@ -136,7 +164,9 @@ pub mod ui {
             _table_highlight,
             _background,
             normal_mode_pane,
-            search_pane) = {
+            search_pane,
+            search_pane_text,
+        ) = {
             match state.input_mode  {
                 InputMode::Splash |
                 InputMode::Normal => (
@@ -145,7 +175,8 @@ pub mod ui {
                     Color::Indexed(237),
                     Color::Black,
                     Color::Green,
-                    Color::Indexed(244)
+                    Color::Indexed(244),
+                    Color::Indexed(244),
                 ),
                 InputMode::Search => (
                     Color::White,
@@ -153,7 +184,8 @@ pub mod ui {
                     Color::Indexed(237),
                     Color::Black,
                     Color::Indexed(244),
-                    Color::Green
+                    Color::Green,
+                    Color::White,
                 )
             }
         };
@@ -213,7 +245,7 @@ pub mod ui {
                     .padding(Padding::new(2, 1, 1, 1))
             )
             .row_highlight_style(Style::new().bg(Color::Indexed(237)))
-            .highlight_symbol(" >");
+            .highlight_symbol(" > ");
 
 
         let queue_list = app_state
@@ -257,7 +289,7 @@ pub mod ui {
                     .padding(Padding::new(2, 1, 1, 1))
             )
             .row_highlight_style(Style::new().bg(Color::Indexed(237)))
-            .highlight_symbol(" >");
+            .highlight_symbol(" > ");
 
         // ======================================================================
         // ========================== Render Content ============================
@@ -267,8 +299,8 @@ pub mod ui {
         frame.render_stateful_widget(queue_table, queue_area, &mut state.selected_queue_index);
 
         frame.render_widget(
-            Paragraph::new(state.input.to_string())
-                .block( Block::new()
+            Paragraph::new(Span::styled(state.input.to_string(), Style::default().fg(search_pane_text)))
+                .block(Block::new()
                     .borders(Borders::ALL)
                     .style(Style::default().fg(search_pane))
                     .padding(Padding::left(2))
@@ -304,20 +336,16 @@ pub mod ui {
             metadata_area
         );
 
+        // Hide lyrics until we can scroll
+        //frame.render_widget(
+        //Paragraph::new(state.current_song.lyrics.clone().unwrap_or("".to_string()))
+        //.style(Style::default().fg(primary_text))
+        //.block(Block::new().padding(Padding::new(2, 0, 1, 0)).style(Style::default().fg(normal_mode_pane))),
+        //lyrics_area
+        //);
+
         frame.render_widget(
-            Paragraph::new(state.current_song.lyrics.clone().unwrap_or("".to_string()))
-                .style(Style::default().fg(primary_text))
-                .block(Block::new().padding(Padding::new(2, 0, 1, 0)).style(Style::default().fg(normal_mode_pane))),
-            lyrics_area
-        );
-
-
-
-        frame.render_widget(
-            Paragraph::new(render_progress_bar(&state.current_song, progress_bar_area.width - 4))
-                .style(
-                    Style::default().fg(primary_text)
-                )
+            Paragraph::new(Span::styled(render_progress_bar(&state.current_song, progress_bar_area.width - 4), Style::default().fg(primary_text)))
                 .block(
                     Block::default()
                         .padding(Padding::new(2, 0, 0, 0))

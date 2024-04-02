@@ -8,15 +8,13 @@ pub fn render_progress_bar(state: &MusicMetadata, width: u16) -> std::string::St
 
     let track_duration_seconds = track_duration % 60.0;
     let track_duration_minutes = (track_duration / 60.0) % 60.0;
-    let track_duration_hours = (track_duration / 60.0) / 60.0;
 
     let current_track_duration_seconds = current_track_duration % 60.0;
     let current_track_duration_minutes = (current_track_duration / 60.0) % 60.0;
-    let current_track_duration_hours = (current_track_duration / 60.0) / 60.0;
 
     let completion_percent = (current_track_duration as f32) / (track_duration as f32);
 
-    let loading_bar_length = (width - 30) as f32;
+    let loading_bar_length = (width - 12) as f32;
 
     let loaded = completion_percent * loading_bar_length;
     let unloaded = loading_bar_length - loaded;
@@ -31,12 +29,10 @@ pub fn render_progress_bar(state: &MusicMetadata, width: u16) -> std::string::St
     }
 
     format!(
-        "Now Playing: {}:{:0>2}:{:0>2.1} [{}] {}:{:0>2}:{:0>2.1}",
-        current_track_duration_hours as u32,
+        "{:}:{:0>2.1} [{}] {:}:{:0>2.1}",
         current_track_duration_minutes as u32,
         current_track_duration_seconds as u32,
         progress_bar,
-        track_duration_hours as u32,
         track_duration_minutes as u32,
         track_duration_seconds as u32
     )

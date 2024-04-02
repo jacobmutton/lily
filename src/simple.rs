@@ -72,13 +72,13 @@ impl Simple {
             None,                                   // dev
             None,                                   // aatr
             StreamFlagSet::START_CORKED,            // flags
-            Some(&channel_volumes),                                   // volume
+            Some(&channel_volumes),                 // volume
             None,                                   // Sync stream
         ).expect("Failed to connect playback");
 
 
         stream.borrow_mut().set_overflow_callback(Some(Box::new(|| {
-            println!("Buffer overflow occurred!");
+            error!("Buffer overflow occurred!".to_string());
             exit(0);
         })));
 

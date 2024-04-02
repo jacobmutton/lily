@@ -5,7 +5,7 @@ src_dir="/home/jacob/Music/"
 "q" = "Quit"
 "m" = "ToggleMute"
 "y" = "ToggleLoop"
-#"a" = "ToggleAutoPlayback"
+"a" = "ToggleAutoPlayback"
 "Space" = "TogglePause"
 "d" = "VolumeDown"
 "u" = "VolumeUp"
@@ -20,4 +20,7 @@ src_dir="/home/jacob/Music/"
 "s" = "Sort"
 "n" = "NextSong"
 "/" = "StartSearching"
+
+[colors]
+primary="red"
 

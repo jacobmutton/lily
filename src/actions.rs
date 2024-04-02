@@ -54,8 +54,8 @@ pub mod actions {
                         Action::ToggleAutoPlayback => toggle_auto_playback(state, &app_state),
                         Action::VolumeDown => volume_down(state, &app_state),
                         Action::VolumeUp => volume_up(state, &app_state),
-                        Action::SeekForward => seek_forward(&app_state),
-                        Action::SeekBackwards => seek_backward(&app_state),
+                        Action::SeekForward => seek_forward(state, &app_state),
+                        Action::SeekBackwards => seek_backward(state, &app_state),
                         Action::ScrollDown => scroll_down(state, 1),
                         Action::ScrollUp => scroll_up(state, 1),
                         Action::ScrollDownMore => scroll_down(state, 10),
@@ -176,16 +176,16 @@ pub mod actions {
         app_state.read().unwrap().queue_list.write().unwrap().clear();
     }
 
-    fn seek_forward(app_state: &Arc<RwLock<App>>) {
-        if let Ok(mut state) = app_state.try_write() {
-            state.seek_to = state.current_song.current_time + 10.0;
+    fn seek_forward(state: &App, app_state: &Arc<RwLock<App>>) {
+        if let Ok(mut s) = app_state.try_write() {
+            s.seek_to = state.current_song.current_time + 10.0;
         };
     }
 
     // Little glitchy but works for now
-    fn seek_backward(app_state: &Arc<RwLock<App>>) {
-        if let Ok(mut state) = app_state.try_write() {
-            state.seek_to = state.current_song.current_time - 10.0;
+    fn seek_backward(state: &App, app_state: &Arc<RwLock<App>>) {
+        if let Ok(mut s) = app_state.try_write() {
+            s.seek_to = state.current_song.current_time - 10.0;
         };
     }
 

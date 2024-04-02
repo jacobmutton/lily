@@ -32,13 +32,13 @@ pub mod metadata {
 
         pub fn display(&self) -> String {
             format!(
-                "Title: \t\t{}\n\
-                    Artist: \t\t{}\n\
-                    Genre: \t\t{}\n\
-                    Track: \t\t{}\n\
-                    Album: \t\t{}\n\
-                    Disc No: \t\t{}\n\
-                    Release: \t\t{}",
+                "Title: {}\n\
+                    Artist: {}\n\
+                    Genre: {}\n\
+                    Track No: {}\n\
+                    Album: {}\n\
+                    Disc No: {}\n\
+                    Release Date: {}",
                 self.track_title.as_ref().unwrap_or(&"N/A".to_string()),
                 self.artist.as_ref().unwrap_or(&"N/A".to_string()),
                 self.genre.as_ref().unwrap_or(&"N/A".to_string()),

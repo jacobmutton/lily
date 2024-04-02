@@ -1,10 +1,5 @@
 /* TODO
 *
-* Poping from queue too fast causes a crash
-* Add padding to all blocks
-* Add padding to application
-* Add shuffle and auto play
-* Fix seeking
 * Reduce cpu usage.. Likely wasted cycels polling
 *
 * Add client-server functionality
@@ -20,6 +15,7 @@
 * Prevent crashing on unknown keybinds, should kjuitly log errs
 * Add settings modal or tab?, Settings should show configurations set in file
 * Add a modal or tab log viewer
+* Poping from queue too fast causes a crash
 *
 * Folder support?
 *
@@ -53,7 +49,9 @@ fn main() {
     let mut app = App::default();
     app.load_file_list();
 
-    let shared_app = App::default();
+    // ew
+    let mut shared_app = App::default();
+    shared_app.load_file_list();
     let app_ref = Arc::new(RwLock::new(shared_app));
 
     let tx_to_input_events = event_tx.clone();

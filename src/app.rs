@@ -48,7 +48,6 @@ pub struct App {
     pub auto_playback: bool,
 }
 
-
 impl Default for App {
     fn default() -> Self {
         let config: Config = Config::load_configuration();
@@ -130,8 +129,19 @@ impl App {
     }
 
     fn draw(&mut self, frame: &mut Frame, app_state: Arc<RwLock<App>>) {
+
         match self.input_mode {
-            InputMode::Splash => frame.render_widget(LilyLogo::new(Size::Regular), frame.area()),
+            InputMode::Splash => {
+                let width = frame.size().width;
+                let size: Size = {
+                    if width > 100 {
+                        Size::Regular
+                    } else {
+                        Size::Small
+                    }
+                };
+                frame.render_widget(LilyLogo::new(size), frame.area())
+            },
             _ => {render_ui(frame, self, app_state)}
         }
     }

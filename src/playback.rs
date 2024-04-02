@@ -16,6 +16,9 @@ use symphonia::core::probe::Hint;
 use pulse::sample::{Spec, Format};
 use symphonia::core::units::Time;
 
+use std::env;
+use std::path::PathBuf;
+use std::str::FromStr;
 use std::sync::{mpsc, Arc, RwLock};
 use std::thread::sleep;
 use std::time::Duration;
@@ -52,7 +55,6 @@ pub fn start_playing(tx: mpsc::Sender<Event>, app_state: Arc<RwLock<App>>) {
 
         let auto_playback = app_state.try_read().map_or(false, |s| s.auto_playback);
 
-        // Song may be deleted mid thing
         if queue_empty && !next_song.is_some() && !auto_playback {
             sleep(Duration::from_secs(1));
             continue;
@@ -63,18 +65,23 @@ pub fn start_playing(tx: mpsc::Sender<Event>, app_state: Arc<RwLock<App>>) {
 
         if next_song.is_none() {
             next_song = {
-                app_state.try_write().map_or(None, |s| {
-                    s.queue_list.try_write().map_or(None, |mut q| {
-                        q.pop_front()
+                if auto_playback && queue_empty {
+                    app_state.try_read().map_or(None, |s| {
+                        s.file_list.choose(&mut rand::rng()).cloned()
                     })
-                })
+                } else {
+                    app_state.try_write().map_or(None, |s| {
+                        s.queue_list.try_write().map_or(None, |mut q| {
+                            q.pop_front()
+                        })
+                    })
+                }
             };
         }
 
-        if let Some(next_song) = next_song.clone() {
-            //let _ = load_image(next_song);
+        if let Some(mut next_song) = next_song.take() {
+            let _ = load_image(&mut next_song);
             play(&mut audio_output, &next_song, tx.clone(), app_state.clone());
-            // Remove image to save memory?
         }
 
         let looping = app_state.try_read().map_or(false, |s| s.looping);
@@ -97,12 +104,13 @@ pub fn play(audio_output: &mut Simple, song: &MusicMetadata, tx: mpsc::Sender<Ev
     let artist = song.artist.clone().unwrap_or("Unknown".to_string());
 
     info!(format!("Playing {}", track_title).to_string());
+    let current_dir = env::current_dir().unwrap_or(PathBuf::from_str("").unwrap());
 
     Notification::new()
         .summary(&track_title)
         .body(&artist)
         .urgency(Urgency::Low)
-        .icon("/home/jacob/personal/lily/notification-image")
+        .icon(format!("{}/notification-image", current_dir.display()).as_str())
         .timeout(Timeout::Milliseconds(6000))
         .show().unwrap();
 
@@ -199,12 +207,10 @@ pub fn play(audio_output: &mut Simple, song: &MusicMetadata, tx: mpsc::Sender<Ev
                 sample_buffer.copy_interleaved_ref(decoded);
                 stream_buffer.extend_from_slice(sample_buffer.as_bytes());
 
-                // Packet being sent is too small
                 if stream_buffer.len() > 8192 {
                     audio_output.write(&stream_buffer);
                     stream_buffer.clear();
                 }
-
             },
             Err(Error::IoError(_)) => {
                 continue;

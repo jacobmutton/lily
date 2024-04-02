@@ -20,7 +20,7 @@ pub mod config {
     #[derive(Debug, Deserialize)]
     pub struct Config {
         pub application: AppConfig,
-        pub keymap: KeyMap
+        pub keymap: KeyMap,
     }
 
     impl Config {
