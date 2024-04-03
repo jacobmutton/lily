@@ -20,7 +20,3 @@ src_dir="/home/jacob/Music/"
 "s" = "Sort"
 "n" = "NextSong"
 "/" = "StartSearching"
-
-[colors]
-primary="red"
-
