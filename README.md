@@ -94,3 +94,5 @@ ClearQueue | Removes all songs from queue
 Sort | Sorts the list in 1 of 3 ways (track title, author, album)
 StartSearching | Enter search mode, typing will now modify search (Enter, Tab, or Escape to complete search)
 
+# License
+Distributed under the MIT license. See [LICENSE](https://github.com/jmutton2/lily/blob/main/LICENSE) for more information.
